@@ -1,0 +1,18 @@
+name: scan_engine
+description: "Deckle's page finder, tracker and page flattener (C, called through dart:ffi)."
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.12.2
+
+dependencies:
+  code_assets: ^1.0.0
+  ffi: ^2.1.4
+  hooks: ^1.0.0
+  logging: ^1.3.0
+  native_toolchain_c: ^0.17.4
+
+dev_dependencies:
+  flutter_lints: ^6.0.0
+  test: ^1.28.0

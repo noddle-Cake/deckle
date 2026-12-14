@@ -1,6 +1,6 @@
 name: Release
 
-# Push a tag such as v0.2.0 (matching <Version> in Directory.Build.props) to publish a release.
+# Push a tag such as v0.2.0 (matching <Version> in desktop/Directory.Build.props) to publish a release.
 # Rehearsal: push a branch named release-test (or run the workflow by hand). Everything is built, signed and
 # packaged, and kept as workflow artifacts for 3 days, but no release is created.
 on:
@@ -23,15 +23,15 @@ jobs:
       - name: Check the tag matches the version
         if: startsWith(github.ref, 'refs/tags/')
         run: |
-          version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)"
+          version="$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' desktop/Directory.Build.props)"
           test "v$version" = "$GITHUB_REF_NAME"
-      - run: scripts/publish.sh
+      - run: desktop/scripts/publish.sh
       - uses: actions/upload-artifact@v4
         with:
           name: builds
           path: |
-            publish/*.zip
-            publish/*.tar.gz
+            desktop/publish/*.zip
+            desktop/publish/*.tar.gz
           retention-days: 3
 
   sign-macos:
@@ -85,11 +85,11 @@ jobs:
       - name: Build the Windows installer
         shell: pwsh
         run: |
-          $version = (Select-String -Path Directory.Build.props -Pattern '<Version>(.*)</Version>').Matches[0].Groups[1].Value
+          $version = (Select-String -Path desktop/Directory.Build.props -Pattern '<Version>(.*)</Version>').Matches[0].Groups[1].Value
           Expand-Archive "builds/deckle-$version-win-x64.zip" -DestinationPath unpacked
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\unpacked\win-x64" "/O$PWD\out" packaging\windows\deckle.iss
+          & $iscc "/DAppVersion=$version" "/DSourceDir=$PWD\unpacked\win-x64" "/O$PWD\out" desktop\packaging\windows\deckle.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Get-ChildItem out
       - name: Install it silently and check the files landed

@@ -18,4 +18,24 @@ jobs:
         with:
           dotnet-version: 10.0.x
       - run: sudo apt-get update && sudo apt-get install -y libsane1 sane-utils
-      - run: scripts/test.sh --nologo
+      - run: desktop/scripts/test.sh --nologo
+
+  mobile:
+    runs-on: ubuntu-latest
+    env:
+      FLUTTER_VERSION: 3.44.6
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Flutter
+        run: |
+          git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$RUNNER_TEMP/flutter"
+          echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
+      - name: Page finder tests
+        working-directory: mobile/packages/scan_engine
+        run: flutter pub get && flutter analyze && flutter test
+      - name: App tests
+        working-directory: mobile
+        run: flutter pub get && flutter analyze && flutter test
+      - name: Android build
+        working-directory: mobile
+        run: flutter build apk --debug

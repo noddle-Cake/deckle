@@ -1,6 +1,7 @@
 # Deckle
 
 A simple, free and open-source document scanner for Windows, macOS and Linux.
+A phone app for Android and iOS (scan with the camera, or from a network scanner) is in the works: see [Deckle for phones](#deckle-for-phones).
 
 **[Website](https://deckle.cjservin.com)** · **[Download the latest build](https://github.com/noddle-Cake/deckle/releases/latest)** · **[Support on Ko-fi](https://ko-fi.com/cjservin)**
 
@@ -83,7 +84,7 @@ bundled with Deckle. English and the orientation data are included; other langua
 
 ## Build
 
-Requires the .NET 10 SDK.
+The desktop app is in `desktop/`. Requires the .NET 10 SDK. Run these from `desktop/`:
 
 ```bash
 dotnet build
@@ -99,9 +100,33 @@ scripts/make-icon-font.py             # rebuild the Lucide icon font after editi
 dotnet run --project src/Deckle.App -- --look=gnome   # try another look (windows, macos, gnome) without changing Settings
 ```
 
-Layout: `src/Deckle.Core` (scanning, export, import, page model, no UI), `src/Deckle.App` (Avalonia +
-FluentAvalonia UI), `tests/`, `site/` (the website). See `tasks.md` for the design decisions and `docs/SECURITY-NOTES.md` for the
-ImageSharp pin.
+Layout: `desktop/src/Deckle.Core` (scanning, export, import, page model, no UI), `desktop/src/Deckle.App`
+(Avalonia + FluentAvalonia UI), `desktop/tests/`, `mobile/` (the phone app), `site/` (the website). See `tasks.md`
+for the design decisions and `desktop/docs/SECURITY-NOTES.md` for the ImageSharp pin.
+
+## Deckle for phones
+
+`mobile/` holds a Flutter app for Android and iOS. It is new: it builds and its tests pass, but it has not been
+tried on a phone yet (see `tasks.md`, Phase 14).
+
+- **Scan with the camera.** The page is outlined live and photographed by itself once it is held still. Show the
+  next page and it scans again; the same page is never taken twice. The picture is cut to the page, flattened and
+  cleaned up (Document, Grayscale, Black & white, or Original).
+- **Scan from a network scanner** (eSCL/AirScan, the same driverless protocol the desktop app uses): scanners on
+  the Wi-Fi are found by themselves, or added by address. Flatbed, feeder and two-sided; color, resolution and
+  paper size.
+- Pages from both collect in one document: reorder, turn, change the filter, move the corners, delete. Share as one
+  PDF or as pictures. Pages survive closing the app.
+
+The page finder is plain C (`mobile/packages/scan_engine`), called through `dart:ffi`. Requires Flutter 3.44 or
+later, and the Android SDK or Xcode. From `mobile/`:
+
+```bash
+flutter test                                   # the app: storage, export, network scanner (fake scanner), screens
+(cd packages/scan_engine && flutter test)      # the page finder, on drawn scenes; builds the C code for this computer
+flutter run                                    # on a connected phone
+flutter build apk                              # Android; `flutter build ipa` on a Mac for iOS
+```
 
 ## Known limitations
 
@@ -113,9 +138,9 @@ ImageSharp pin.
 
 Mozilla Public License 2.0. Deckle's code is new; it re-implements the ideas of Scanner (MPL-2.0) and uses
 NAPS2.Sdk (LGPL-2.1) as a library. Other components: Tesseract (Apache-2.0), Avalonia and FluentAvalonia (MIT),
-Lucide icons (ISC; `src/Deckle.App/Assets/Fonts/LICENSE-lucide.txt`), ImageSharp (Six Labors Split License),
+Lucide icons (ISC; `desktop/src/Deckle.App/Assets/Fonts/LICENSE-lucide.txt`), ImageSharp (Six Labors Split License),
 LibTiff.NET (BSD), PDFium (BSD). macOS builds also include SANE (GPL-2.0). Every build carries the full list and
-license texts in its `licenses` folder; see [`licenses/THIRD-PARTY-NOTICES.md`](licenses/THIRD-PARTY-NOTICES.md).
+license texts in its `licenses` folder; see [`desktop/licenses/THIRD-PARTY-NOTICES.md`](desktop/licenses/THIRD-PARTY-NOTICES.md).
 
 Deckle was first called Scanwise; it moves settings and pages from that name on first start.
 

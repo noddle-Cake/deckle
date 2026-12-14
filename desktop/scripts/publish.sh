@@ -48,7 +48,7 @@ for rid in "${rids[@]}"; do
   cp .cache/tessdata/*.traineddata "$out/tessdata/"
   # Deckle's license and the notices its bundled components require travel with every build.
   cp -r licenses "$out/licenses"
-  cp LICENSE "$out/licenses/LICENSE"
+  cp ../LICENSE "$out/licenses/LICENSE"
   case "$rid" in
     win-*) (cd publish && rm -f "deckle-$version-$rid.zip" && zip -qr "deckle-$version-$rid.zip" "$rid") ;;
     osx-*)

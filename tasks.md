@@ -86,6 +86,9 @@ as a feature checklist, and it matches upstream NAPS2.
 
 ## Architecture
 
+Since 2026-11-16 the desktop app lives in `desktop/` and the phone app in `mobile/` (Phase 14). Paths in the
+desktop phases of this file are relative to `desktop/`.
+
 ```
 Deckle.sln
 ├── Directory.Build.props          TargetFramework, nullable, versions
@@ -512,7 +515,64 @@ Finding 2026-11-13: calling `sane_exit` from our own code breaks NAPS2. Its next
 because it assumes the library is still initialized. The sensor therefore calls `sane_init` once and never exits,
 and never runs while a NAPS2 SANE operation is active (process-wide gate in `ScannerService`).
 
+### Phase 14: Phone app, Android and iOS (user request 2026-11-16)
+
+User decisions: Flutter; "remote scanner" means the phone drives eSCL network scanners itself (no desktop
+needed); the repository is split into `desktop/` and `mobile/`; first pass is a working Android app, with the iOS
+side written to match but not built.
+
+```
+mobile/
+├── packages/scan_engine        the page finder: C (src/scan_engine.c), built by hook/build.dart, Dart API in lib/
+├── lib/model                   ScanPage, DocumentStore (session folder, survives restarts), Settings
+├── lib/services                PageRenderer (decode + engine on an isolate), Exporter (PDF, JPG), CaptureGate
+├── lib/escl                    EsclClient (capabilities, scan, cancel, errors), ScannerDiscovery (mDNS)
+├── lib/screens                 Home (pages), Camera, Page, Crop (corners), Scanner
+└── test                        storage, export, eSCL against a fake scanner, screens
+```
+
+| Topic | Decision | Why |
+|---|---|---|
+| Page finder | Own C code, no OpenCV. Built through Dart build hooks (`native_toolchain_c`), so one source builds for Android, iOS and the computer running `flutter test`. | OpenCV adds 10+ MB per ABI for the handful of operations needed. Hooks let the tests run the real engine without a phone. |
+| Finding the page | Working copy of 256 px. Blur, Sobel, ridge thinning, then a Hough transform in which each edge pixel votes only near its own direction. The best 16 lines are combined into four-sided figures and scored by how much of the outline lies on an edge, size, and whether the paper is the brighter side all the way round. | Robust against print, table edges and patterned tables, where "largest contour" methods fail. About 0.9 ms per 1280×720 frame on this host. |
+| Tracking | Once found, the page is followed: each side is moved onto the nearest edge within 6 px of where it was (shifted by the picture's overall movement, from row and column brightness profiles) and refitted as a line. A full search runs only when that fails, and every 30 frames as a check. A One Euro filter steadies the corners. Four bad frames are bridged. | Cheaper than searching (0.6 ms), and the outline stays on the same sheet instead of jumping between candidates. |
+| Frame diff | Each frame is reduced to 8×8-pixel cell averages. Unchanged against the last measured frame: nothing is computed (0.4 ms, mostly shrinking the frame), at most 20 frames in a row. Changed against the frame a picture was taken at: the next page may be captured. | A phone on a stand or held still spends most frames doing nothing. The second use is what stops one sheet being scanned twice. |
+| Auto-capture | `CaptureGate`: outline at least 60% on edges, still for 0.6 s, view changed since the last picture, 1.2 s since it. | Thresholds are first guesses: **to be tuned on real phones.** |
+| Still picture | The photo is searched again (starting from the live outline) and the corners are placed on an 800 px copy. Flattening by projective map, bilinear. | The live outline is from a small, earlier frame; the photo deserves its own corners. |
+| Filters | Document: paper color per tile (85th percentile), spread and smoothed, divided out; tone curve. Grayscale. Black & white: Bradley threshold on top. | Removes shadows and color cast without washing out print. |
+| Working size | Pictures are decoded to at most 3200 px on the long side. | Four bytes per pixel and several copies: a 12 MP photo would need about 200 MB. 3200 px is about 270 dpi for A4. |
+| JPEG writing | `stb_image_write.h` v1.16, pinned to commit `aeb6907` (June 2026), vendored unchanged. | Public domain, one header. The November 2026 commits upstream introduced and then fixed a crash in `stbi_write_jpg`; too fresh to take. |
+| Network scanners | Own eSCL client in Dart (`dart:io` + `xml`), JPEG only, Color and Grayscale. Discovery through the `nsd` plugin (Android NsdManager, iOS Bonjour). Scanners can also be added by address. | NAPS2's eSCL client is .NET. The protocol is small. iOS forbids raw multicast without a special entitlement, so the system's discovery is used. |
+| HTTPS scanners | A self-signed certificate is accepted for the scanner's own address only. Plain HTTP is preferred when a scanner announces both. | No eSCL scanner has a certificate a phone can verify. |
+| Camera plugin | `camera` (official). `ResolutionPreset.max`, falling back to `veryHigh`. Locked to portrait. | **Open question:** the plugin uses one preset for stills and for the live frames. If live frames come in at full sensor size on some phones, the preview will stutter; then stills need a separate, larger setting than the stream (plugin change or platform code). |
+| Stack sharing with desktop | None. File names follow the desktop pattern ("Scan 2026-11-16 14.30.05"). | Deckle.Core depends on NAPS2, SANE and Tesseract, which do not run on phones. |
+
+- [x] Repository split: `desktop/` (solution, src, tests, scripts, packaging, docs, licenses) and `mobile/`. CI,
+  release workflow and `publish.sh` updated. `LICENSE`, `README.md`, `tasks.md` and `site/` stay at the top.
+- [x] `scan_engine`: tracker, still detection, flattening, filters, JPEG, isolate wrapper. 18 tests on drawn scenes.
+- [x] App: document store, PDF/JPG export and share sheet, camera screen with auto-capture, page and corner
+  editing, network scanner screen. 30 tests.
+- [x] Android: debug and release APK build on this host.
+- [ ] **Not run on a phone or emulator.** The emulator on this host crashes at start (segmentation fault, headless,
+  with and without the virtual camera scene). Check on a phone: frame direction and outline position over the
+  preview, live frame size and rate with `ResolutionPreset.max`, taking a picture while frames stream,
+  auto-capture thresholds, memory on a 12 MP picture, the share sheet.
+- [ ] **Not tried against a real network scanner.** Only the fake scanner in `test/escl_test.dart`.
+- [ ] **iOS not built** (needs a Mac). `Info.plist` has the camera, local network and Bonjour entries. Unknown:
+  whether the camera plugin's frames arrive upright or sideways on iOS (the code turns them when they are wide).
+- [ ] Release signing: the release build is signed with the debug key (Flutter's template). App icon is the
+  Flutter default.
+- [ ] `nsd_android` applies the Kotlin Gradle plugin itself; Flutter warns that future versions will refuse that.
+  Watch for an `nsd` update, or switch to another discovery plugin.
+- [ ] Later: OCR and searchable PDF (the desktop uses Tesseract), true paper proportions for pages photographed at
+  a steep angle (the flattened size is the longer of each pair of sides), a mobile release job.
+
 ## Verification log
+
+- 2026-11-16: Phase 14. After the move to `desktop/`: `desktop/scripts/test.sh` 115 passed, 9 skipped (the
+  opt-in ones), as before. `mobile/packages/scan_engine`: 18 passed. `mobile`: 30 passed, `flutter analyze` clean.
+  `flutter build apk --debug` and `--release` succeed. Per-frame cost on this host (1280×720): held 0.4 ms,
+  tracked 0.6 ms, full search 0.9 ms. Nothing was run on a device (see the open items in Phase 14).
 
 - 2026-10-29: Auto-rotate (user report: about 80% of pages right, landscape pages scanned in portrait).
   New `AutoRotateAccuracyTests` (opt-in, `DECKLE_ROTATE_EVAL=1`): 28 pages covering six landscape layouts
