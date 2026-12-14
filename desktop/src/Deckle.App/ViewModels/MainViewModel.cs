@@ -268,6 +268,9 @@ public sealed partial class MainViewModel : ObservableObject
     /// <summary>How often the feeder's paper sensor is read while "scan when paper is loaded" is on.</summary>
     public TimeSpan PaperPollInterval { get; set; } = TimeSpan.FromSeconds(1.5);
 
+    /// <summary>How often a scanner that gave no feeder state is asked again, in case it has a sensor after all.</summary>
+    public TimeSpan PaperRecheckInterval { get; set; } = TimeSpan.FromSeconds(6);
+
     /// <summary>
     /// "Scan when paper is loaded": reads the selected scanner's feeder sensor while the app is open and idle, and
     /// starts a normal scan once paper has been in for two readings. Also finds out whether the scanner has a
@@ -317,11 +320,15 @@ public sealed partial class MainViewModel : ObservableObject
                 {
                     continue;
                 }
-                ScanOptions.ReportPaperState(state);
+                state = ScanOptions.ReportPaperState(state);
                 if (state == PaperState.Unavailable)
                 {
                     // Asleep, unplugged or in use: ask less often until it answers again.
                     retryAt = Environment.TickCount64 + 8000;
+                }
+                else if (ScanOptions.PaperSensor == PaperSensorStatus.None)
+                {
+                    retryAt = Environment.TickCount64 + (long)PaperRecheckInterval.TotalMilliseconds;
                 }
                 if (ScanOptions.IsWaitingForPaper && trigger.Observe(state) && !IsBusy && !_batchRunning && !_ui.IsDialogOpen)
                 {
@@ -861,7 +868,9 @@ public sealed partial class MainViewModel : ObservableObject
         var name = items.Count == 1 ? $"Scan {DateTime.Now:yyyy-MM-dd HH.mm} page {items[0].Number}" : $"Scan {DateTime.Now:yyyy-MM-dd HH.mm}";
         try
         {
-            return await ExportToTempAsync(pages, "drag", name, null, CancellationToken.None);
+            // Always a PDF, even for one page: mail and chat apps insert a dropped picture into the message,
+            // but attach a dropped PDF.
+            return await ExportToTempAsync(pages, "drag", name, null, CancellationToken.None, OutputFormat.Pdf);
         }
         catch (Exception)
         {
@@ -869,12 +878,14 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    /// <summary>Exports to a fresh temp folder (cleared on next start): one page as a JPEG, several as one PDF.</summary>
+    /// <summary>
+    /// Exports to a fresh temp folder (cleared on next start): by default one page as a JPEG, several as one PDF.
+    /// </summary>
     private async Task<string> ExportToTempAsync(IReadOnlyList<Page> pages, string purpose, string name,
-        IProgress<ExportProgress>? progress, CancellationToken cancel)
+        IProgress<ExportProgress>? progress, CancellationToken cancel, OutputFormat? asFormat = null)
     {
         var folder = Path.Combine(_services.Paths.TempDir, $"{purpose}-{DateTime.Now:yyyyMMddHHmmssfff}");
-        var format = pages.Count == 1 ? OutputFormat.Jpeg : OutputFormat.Pdf;
+        var format = asFormat ?? (pages.Count == 1 ? OutputFormat.Jpeg : OutputFormat.Pdf);
         var path = Path.Combine(folder, name + format.Extension());
         Directory.CreateDirectory(folder);
         var images = pages.Select(p => p.Image).ToList();

@@ -76,6 +76,7 @@ public sealed partial class ScanOptionsViewModel : ObservableObject
     [ObservableProperty] private bool _hasRegion;
     [ObservableProperty] private bool _scanWhenPaperLoaded;
     [ObservableProperty] private PaperSensorStatus _paperSensor;
+    private PaperState _lastPaperState = PaperState.Empty;
 
     public bool HasScanner => SelectedScanner is not null;
     public bool NoScannerFound => !IsSearching && Scanners.Count == 0;
@@ -116,28 +117,64 @@ public sealed partial class ScanOptionsViewModel : ObservableObject
     /// <summary>The mode is on and working: the app is waiting for paper.</summary>
     public bool IsWaitingForPaper => ScanWhenPaperLoaded && CanScanWhenPaperLoaded;
 
-    /// <summary>The sensor should be read now: to find out whether there is one, or because the mode is on.</summary>
+    /// <summary>
+    /// The sensor should be read now: to find out whether there is one (also again later, see
+    /// <see cref="ReportPaperState"/>), or because the mode is on.
+    /// </summary>
     public bool WantsPaperReading => HasScanner && FeederSupported
-        && (PaperSensor == PaperSensorStatus.Unknown || IsWaitingForPaper);
+        && (PaperSensor != PaperSensorStatus.Available || IsWaitingForPaper);
 
     public string PaperSensorHint => PaperSensor switch
     {
         PaperSensorStatus.None => "This scanner doesn't report when paper is in the feeder.",
         PaperSensorStatus.Unknown => "Checking whether this scanner can detect paper…",
-        _ when ScanWhenPaperLoaded => "Waiting for paper. Load the feeder and the scan starts by itself.",
+        _ when ScanWhenPaperLoaded => _lastPaperState switch
+        {
+            // What the sensor says right now, so a sensor that stops changing can be seen.
+            PaperState.Loaded => "Paper is in the feeder. If it isn't scanning, take the paper out and load it again.",
+            PaperState.Unavailable => "The scanner isn't answering. Waiting for it to wake up.",
+            _ => "Waiting for paper. Load the feeder and the scan starts by itself.",
+        },
         _ => "Starts a scan by itself when you load the feeder, while Deckle is open.",
     };
 
-    /// <summary>Takes a sensor reading for the selected scanner; the first real answer settles whether it has one.</summary>
-    public void ReportPaperState(PaperState state)
+    /// <summary>
+    /// Takes a sensor reading for the selected scanner and returns what it means for "scan when paper is loaded".
+    /// A real answer (empty or loaded) shows the scanner has a sensor, and is remembered. After that, a reading
+    /// without a feeder state counts as an empty feeder: some network scanners report the feeder state only while
+    /// paper is in. Before any real answer it means "no sensor", which is not final: the watch asks again now and
+    /// then, so a scanner that only speaks up once paper is in is still found.
+    /// </summary>
+    public PaperState ReportPaperState(PaperState state)
     {
-        PaperSensor = state switch
+        if (state is PaperState.Empty or PaperState.Loaded)
         {
-            PaperState.Unsupported => PaperSensorStatus.None,
-            PaperState.Empty or PaperState.Loaded => PaperSensorStatus.Available,
-            _ => PaperSensor,
-        };
+            PaperSensor = PaperSensorStatus.Available;
+            if (SensorKey is { } key && !_services.Settings.PaperSensorDevices.Contains(key))
+            {
+                _services.Settings.PaperSensorDevices.Add(key);
+            }
+        }
+        else if (state == PaperState.Unsupported)
+        {
+            if (PaperSensor == PaperSensorStatus.Available)
+            {
+                state = PaperState.Empty;
+            }
+            else
+            {
+                PaperSensor = PaperSensorStatus.None;
+            }
+        }
+        if (_lastPaperState != state)
+        {
+            _lastPaperState = state;
+            OnPropertyChanged(nameof(PaperSensorHint));
+        }
+        return state;
     }
+
+    private string? SensorKey => SelectedScanner is { } scanner ? $"{scanner.Driver}:{scanner.Id}" : null;
 
     /// <summary>
     /// What the resolution box binds to. Rebuilding <see cref="Resolutions"/> makes the ComboBox push a null
@@ -358,7 +395,10 @@ public sealed partial class ScanOptionsViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(HasScanner));
         OnPropertyChanged(nameof(CanPreview));
-        PaperSensor = PaperSensorStatus.Unknown;
+        // A scanner whose sensor answered before is trusted straight away, even if its feeder is empty now.
+        PaperSensor = SensorKey is { } key && _services.Settings.PaperSensorDevices.Contains(key)
+            ? PaperSensorStatus.Available : PaperSensorStatus.Unknown;
+        _lastPaperState = PaperState.Empty;
         if (value is null)
         {
             return;

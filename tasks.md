@@ -511,6 +511,14 @@ Windows, macOS, GNOME. Applied on restart (the window structure differs per look
 - [ ] **Not run on real hardware.** Only the SANE test backend (which has no sensor) and a fake eSCL server were
   available. Check on: an eSCL scanner with a feeder, a WIA feeder scanner, a ScanSnap/fujitsu on Linux.
 
+Fix 2026-12-14 (user report: auto-scan worked only when paper was in at start-up, never afterwards). A reading
+with no feeder state (eSCL status without `AdfState`, which NAPS2 reports as `Unknown`) was taken as "no sensor"
+for good, and the watch stopped reading. Some scanners seem to report the feeder state only while paper is in.
+Now: once a scanner's sensor has answered, such a reading counts as "empty"; scanners that answered are remembered
+(`AppSettings.PaperSensorDevices`); "no sensor" is checked again every 6 s; WIA and eSCL readings time out after
+10 s, so a driver call that never returns can't stop the watch. The hint under the option shows the latest reading
+(waiting / paper in / not answering). **Still not verified on the user's scanner.**
+
 Finding 2026-11-13: calling `sane_exit` from our own code breaks NAPS2. Its next device search returns nothing,
 because it assumes the library is still initialized. The sensor therefore calls `sane_init` once and never exits,
 and never runs while a NAPS2 SANE operation is active (process-wide gate in `ScannerService`).

@@ -65,6 +65,11 @@ public sealed class AppSettings
 
     // UI state
     public string? LastProfile { get; set; }
+    /// <summary>
+    /// Scanners ("driver:id") whose feeder sensor has answered before. Some leave the feeder state out of their
+    /// status while the feeder is empty, which on its own looks like "no sensor".
+    /// </summary>
+    public List<string> PaperSensorDevices { get; set; } = [];
     public bool RestoreSession { get; set; } = true;
     public double? WindowWidth { get; set; }
     public double? WindowHeight { get; set; }

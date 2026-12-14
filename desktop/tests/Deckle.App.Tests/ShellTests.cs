@@ -273,7 +273,7 @@ public sealed class ShellTests : IDisposable
             vm.ScanOptions.Format = vm.ScanOptions.Formats.First(f => f.Value == OutputFormat.Jpeg);
             var box = window.GetVisualDescendants().OfType<CheckBox>().First(c => c.Name == "ScanWhenPaperLoadedBox");
 
-            // No sensor: the option is shown but can't be used, and the scanner isn't asked again.
+            // No sensor: the option is shown but can't be used, and the scanner isn't asked again soon.
             vm.StartPaperWatch();
             await WaitUntil(() => vm.ScanOptions.PaperSensor == PaperSensorStatus.None);
             Assert.True(box.IsVisible);
@@ -332,6 +332,26 @@ public sealed class ShellTests : IDisposable
             Assert.Equal(firstScan, vm.Pages.Count);
             ui.IsDialogOpen = false;
             await WaitUntil(() => vm.Pages.Count > firstScan && !vm.IsBusy);
+            var secondScan = vm.Pages.Count;
+
+            // Some network scanners leave the feeder state out while the feeder is empty. Once the sensor has
+            // answered, that counts as empty, so the next stack is scanned too.
+            paper = PaperState.Unsupported;
+            asked = readings;
+            await WaitUntil(() => readings > asked + 1);
+            Assert.Equal(PaperSensorStatus.Available, vm.ScanOptions.PaperSensor);
+            Assert.True(vm.ScanOptions.IsWaitingForPaper);
+            paper = PaperState.Loaded;
+            await WaitUntil(() => vm.Pages.Count > secondScan && !vm.IsBusy);
+
+            // The scanner is remembered: selected again with an empty feeder, the option stays usable.
+            paper = PaperState.Unsupported;
+            vm.ScanOptions.SelectedScanner = null;
+            vm.ScanOptions.SelectedScanner = vm.ScanOptions.Scanners.First(s => s.Id == "test:0");
+            await WaitUntil(() => !vm.ScanOptions.IsLoadingCapabilities);
+            asked = readings;
+            await WaitUntil(() => readings > asked + 1);
+            Assert.True(vm.ScanOptions.IsWaitingForPaper);
 
             vm.OnShutdown();
             window.Close();

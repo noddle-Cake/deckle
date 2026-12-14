@@ -45,11 +45,14 @@ public sealed class ScannerService
         {
             if (scanner.Driver == Driver.Escl)
             {
-                return await EsclPaperSensor.ReadAsync(scanner.Device, cancelToken).ConfigureAwait(false);
+                // A scanner that accepts the connection but never answers must not stall the watch for good.
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancelToken);
+                timeout.CancelAfter(PaperReadTimeout);
+                return await EsclPaperSensor.ReadAsync(scanner.Device, timeout.Token).ConfigureAwait(false);
             }
             if (scanner.Driver == Driver.Wia && OperatingSystem.IsWindows())
             {
-                return await WiaPaperSensor.ReadAsync(scanner.Id).ConfigureAwait(false);
+                return await ReadWiaSensorAsync(scanner.Id, cancelToken).ConfigureAwait(false);
             }
             if (scanner.Driver == Driver.Sane && OperatingSystem.IsLinux())
             {
@@ -64,6 +67,33 @@ public sealed class ScannerService
         catch (Exception)
         {
             // Scanner asleep or unplugged, no libsane, HTTP error…
+            return PaperState.Unavailable;
+        }
+    }
+
+    /// <summary>How long one sensor reading may take before it counts as "not answering".</summary>
+    public static TimeSpan PaperReadTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    private static Task<PaperState>? _wiaReading;
+
+    /// <summary>
+    /// A WIA call can't be cancelled, and a driver can block in it indefinitely. Such a reading is abandoned after
+    /// <see cref="PaperReadTimeout"/>, and no new one starts until it returns, so stuck threads don't pile up.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static async Task<PaperState> ReadWiaSensorAsync(string deviceId, CancellationToken cancelToken)
+    {
+        if (_wiaReading is { IsCompleted: false })
+        {
+            return PaperState.Unavailable;
+        }
+        var reading = _wiaReading = WiaPaperSensor.ReadAsync(deviceId);
+        try
+        {
+            return await reading.WaitAsync(PaperReadTimeout, cancelToken).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
             return PaperState.Unavailable;
         }
     }

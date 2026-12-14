@@ -7,6 +7,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
+using Avalonia.VisualTree;
 using CommunityToolkit.Mvvm.Input;
 using FluentAvalonia.UI.Controls;
 using Deckle.App.Controls;
@@ -143,6 +144,9 @@ public partial class MainWindow : Window
         Content = null;
         DockPanel.SetDock(bar, Dock.Top);
         Content = new DockPanel { Children = { bar, nav } };
+        // Avalonia 12 draws the title into the extended title bar itself, 12 px from the left: on top of this
+        // icon and title. Keep ours (icon, then title, as Windows apps do) and hide that one.
+        LayoutUpdated += (_, _) => HideDrawnTitle();
         // Transparent panes over the window's tint (or its solid colour when Mica is off).
         if (Application.Current is { } app)
         {
@@ -154,6 +158,42 @@ public partial class MainWindow : Window
     }
 
     private bool _usesMica;
+    private TextBlock? _hiddenDrawnTitle;
+
+    /// <summary>
+    /// Hides the title text of Avalonia's drawn window decorations (FluentAvalonia's template names it
+    /// TitleTextBlock). Its panel's visibility is a template binding, so the text block itself is hidden. Looked up
+    /// again whenever the decorations are rebuilt (theme change, full screen).
+    /// </summary>
+    private void HideDrawnTitle()
+    {
+        if (_hiddenDrawnTitle is { } done && TopLevel.GetTopLevel(done) is not null)
+        {
+            return;
+        }
+        _hiddenDrawnTitle = null;
+        var root = (Visual?)this.GetVisualAncestors().LastOrDefault() ?? this;
+        var content = Content as Visual;
+        var pending = new Stack<Visual>([root]);
+        while (pending.Count > 0)
+        {
+            var visual = pending.Pop();
+            if (visual == content)
+            {
+                continue; // Our own title bar and the app; the decorations are outside them.
+            }
+            if (visual is TextBlock { Name: "TitleTextBlock" } title)
+            {
+                title.IsVisible = false;
+                _hiddenDrawnTitle = title;
+                return;
+            }
+            foreach (var child in visual.GetVisualChildren())
+            {
+                pending.Push(child);
+            }
+        }
+    }
 
     /// <summary>
     /// A mostly opaque tint over Mica so the window stays readable; fully solid when Windows gives no Mica
